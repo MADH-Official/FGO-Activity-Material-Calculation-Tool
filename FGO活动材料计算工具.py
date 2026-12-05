@@ -27,6 +27,7 @@ from typing import Any
 
 import tkinter as tk
 from tkinter import font as tkfont
+from tkinter import messagebox, ttk
 
 
 # ---------------------------------------------------------------------------
@@ -34,10 +35,25 @@ from tkinter import font as tkfont
 # ---------------------------------------------------------------------------
 
 APP_TITLE = "FGO活动材料计算工具"
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.2.1"
 ITEM_ROWS = 29
 COLUMNS = ("金", "银", "铜", "点数")
-CHANGELOG_TEXT = """v1.1.4 · 2026-11-30
+SERVANT_LIST_URL = "https://api.atlasacademy.io/export/NA/nice_servant.json"
+SERVANT_DETAIL_URL = "https://api.atlasacademy.io/nice/NA/servant/{id}"
+ATLAS_HEADERS = {
+    "User-Agent": "FGO-Activity-Material-Calculation-Tool/1.2.1",
+    "Accept": "application/json",
+}
+BOND_SLOT_COUNT = 5
+BOND_CACHE_VERSION = 1
+CHANGELOG_TEXT = """v1.2.1 · 2026-12-05
+· 新增「羁绊计算」分页，按 Excel 布局支持 5 名从者同时计算
+· 接入 Atlas Academy NA API：手动更新从者列表，按选择获取羁绊数据
+· 从者选择支持职阶筛选
+· 羁绊数据与从者列表本地缓存，支持缓存数量统计与清除缓存
+· 新增羁绊缺口、待打局数计算与加载进度提示
+
+v1.1.4 · 2026-11-30
 · 「活动页面」更名为「Mooncell活动页面」
 · 新增中文 / English / 日本語界面切换
 · 语言切换只影响软件预设文字，抓取到的物品名称不翻译，AP 保持原文
@@ -92,8 +108,8 @@ WEEKDAY_LABELS = {
 I18N = {
     "en": {
         "FGO活动材料计算工具": "FGO Material Calculator",
-        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.1.4":
-            "Remaining AP, shop gaps & completion estimate  ·  v1.1.4",
+        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.2.1":
+            "Remaining AP, shop gaps & completion estimate  ·  v1.2.1",
         "更新日志": "Changelog",
         "当前时间": "Current time",
         "活动结束日期": "Event end date",
@@ -187,11 +203,76 @@ I18N = {
         "更新日志 · {title} v{version}": "Changelog · {title} v{version}",
         "{title}  ·  当前版本 v{version}": "{title}  ·  Current version v{version}",
         "关闭": "Close",
+        "活动材料计算": "Materials",
+        "羁绊计算": "Bond",
+        "从者数据缓存": "Servant Data Cache",
+        "清除缓存": "Clear cache",
+        "更新从者列表": "Update servant list",
+        "更新中…": "Updating…",
+        "从者": "Servant",
+        "从者 1": "Servant 1",
+        "从者 2": "Servant 2",
+        "从者 3": "Servant 3",
+        "从者 4": "Servant 4",
+        "从者 5": "Servant 5",
+        "  5 名从者可同时计算": "  5 servants at once",
+        "当前羁绊等级": "Current bond level",
+        "距离下一羁绊": "To next bond",
+        "每局牵绊收益": "Bond points / run",
+        "目标羁绊等级": "Target bond level",
+        "待打羁绊": "Bond points needed",
+        "待打局数": "Runs needed",
+        "选择职阶后再选择从者；首次选择会从 Atlas Academy 获取羁绊数据。「距离下一羁绊」填写当前等级升到下一级还差的点数，留空按刚开始当前等级计算。待打局数向上取整。":
+            "Choose a class, then a servant. Bond data is fetched from Atlas Academy on first selection. "
+            "“To next bond” is the remaining points needed to reach the next level; leave it blank to treat "
+            "the current level as just started. Runs are rounded up.",
+        "全部": "All",
+        "从者缓存：{playable}/{total} 名 · 羁绊数据：{bonds} 名 · 缓存：{size} · 更新：{time}":
+            "Servants: {playable}/{total} · Bond data: {bonds} · Cache: {size} · Updated: {time}",
+        "请先更新从者列表": "Update the servant list first",
+        "请选择从者": "Select a servant",
+        "正在获取羁绊数据…": "Loading bond data…",
+        "羁绊数据获取失败：{error}": "Failed to load bond data: {error}",
+        "该从者无完整羁绊数据": "No complete bond data for this servant",
+        "羁绊数据最高等级：{level}": "Bond data max level: {level}",
+        "已缓存羁绊数据": "Bond data cached",
+        "从者列表缓存已就绪，可选择职阶和从者。":
+            "Servant list loaded. Choose a class and servant.",
+        "从者列表未缓存，请点击「更新从者列表」。":
+            "No servant cache. Click “Update servant list”.",
+        "正在下载从者列表…": "Downloading servant list…",
+        "正在下载从者列表：{percent}% · {done} / {total}":
+            "Downloading servants: {percent}% · {done} / {total}",
+        "正在下载从者列表：{done}": "Downloading servants: {done}",
+        "正在解析从者列表…": "Parsing servant list…",
+        "从者列表更新完成：{count} 名": "Servant list updated: {count}",
+        "从者列表更新失败：{error}": "Servant list update failed: {error}",
+        "从者列表保存失败：{error}": "Failed to save servant list: {error}",
+        "确定要删除从者列表和羁绊数据缓存吗？":
+            "Delete the servant-list and bond-data caches?",
+        "正在处理数据，请稍后再清除缓存。":
+            "Data is being processed. Try clearing the cache later.",
+        "当前没有可清除的缓存。": "There is no cache to clear.",
+        "缓存已清除。": "Cache cleared.",
+        "接口返回 HTTP {code}。": "API returned HTTP {code}.",
+        "网络请求失败：{reason}": "Network request failed: {reason}",
+        "网络请求超时。": "Network request timed out.",
+        "返回内容不是有效的 JSON。": "Response is not valid JSON.",
+        "从者列表格式异常。": "Invalid servant list format.",
+        "从者列表为空。": "The servant list is empty.",
+        "从者数据格式异常。": "Invalid servant data format.",
+        "羁绊数据格式异常。": "Invalid bond data format.",
+        "当前羁绊等级超出可用范围": "Current bond level is out of range",
+        "目标羁绊等级超出可用范围": "Target bond level is out of range",
+        "目标羁绊等级不能低于当前羁绊等级":
+            "Target level cannot be lower than the current level",
+        "距离下一羁绊超出当前等级范围":
+            "Remaining points exceed the current level range",
     },
     "ja": {
         "FGO活动材料计算工具": "FGO 素材計算ツール",
-        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.1.4":
-            "残りAP・ショップ素材不足・達成見込み  ·  v1.1.4",
+        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.2.1":
+            "残りAP・ショップ素材不足・達成見込み  ·  v1.2.1",
         "更新日志": "更新履歴",
         "当前时间": "現在時刻",
         "活动结束日期": "イベント終了日",
@@ -285,12 +366,84 @@ I18N = {
         "更新日志 · {title} v{version}": "更新履歴 · {title} v{version}",
         "{title}  ·  当前版本 v{version}": "{title}  ·  現在のバージョン v{version}",
         "关闭": "閉じる",
+        "活动材料计算": "素材計算",
+        "羁绊计算": "絆計算",
+        "从者数据缓存": "サーヴァントデータキャッシュ",
+        "清除缓存": "キャッシュ削除",
+        "更新从者列表": "サーヴァント一覧を更新",
+        "更新中…": "更新中…",
+        "从者": "サーヴァント",
+        "从者 1": "サーヴァント1",
+        "从者 2": "サーヴァント2",
+        "从者 3": "サーヴァント3",
+        "从者 4": "サーヴァント4",
+        "从者 5": "サーヴァント5",
+        "  5 名从者可同时计算": "  5体まで同時計算",
+        "当前羁绊等级": "現在の絆レベル",
+        "距离下一羁绊": "次の絆まで",
+        "每局牵绊收益": "1周の絆ポイント",
+        "目标羁绊等级": "目標の絆レベル",
+        "待打羁绊": "必要絆ポイント",
+        "待打局数": "必要周回数",
+        "选择职阶后再选择从者；首次选择会从 Atlas Academy 获取羁绊数据。「距离下一羁绊」填写当前等级升到下一级还差的点数，留空按刚开始当前等级计算。待打局数向上取整。":
+            "クラスを選んでからサーヴァントを選択してください。初回選択時にAtlas Academyから絆データを取得します。"
+            "「次の絆まで」は次のレベルまでに必要な残りポイントです。空欄の場合は現在レベルを開始直後として計算します。"
+            "必要周回数は切り上げます。",
+        "全部": "すべて",
+        "从者缓存：{playable}/{total} 名 · 羁绊数据：{bonds} 名 · 缓存：{size} · 更新：{time}":
+            "サーヴァント: {playable}/{total} · 絆データ: {bonds} · キャッシュ: {size} · 更新: {time}",
+        "请先更新从者列表": "先にサーヴァント一覧を更新してください",
+        "请选择从者": "サーヴァントを選択してください",
+        "正在获取羁绊数据…": "絆データを取得中…",
+        "羁绊数据获取失败：{error}": "絆データの取得に失敗：{error}",
+        "该从者无完整羁绊数据": "このサーヴァントには完全な絆データがありません",
+        "羁绊数据最高等级：{level}": "絆データの最高レベル：{level}",
+        "已缓存羁绊数据": "絆データはキャッシュ済みです",
+        "从者列表缓存已就绪，可选择职阶和从者。":
+            "サーヴァント一覧を読み込みました。クラスとサーヴァントを選択できます。",
+        "从者列表未缓存，请点击「更新从者列表」。":
+            "サーヴァント一覧が未キャッシュです。「サーヴァント一覧を更新」を押してください。",
+        "正在下载从者列表…": "サーヴァント一覧をダウンロード中…",
+        "正在下载从者列表：{percent}% · {done} / {total}":
+            "サーヴァント一覧をダウンロード中：{percent}% · {done} / {total}",
+        "正在下载从者列表：{done}": "サーヴァント一覧をダウンロード中：{done}",
+        "正在解析从者列表…": "サーヴァント一覧を解析中…",
+        "从者列表更新完成：{count} 名": "サーヴァント一覧を更新しました：{count} 名",
+        "从者列表更新失败：{error}": "サーヴァント一覧の更新に失敗：{error}",
+        "从者列表保存失败：{error}": "サーヴァント一覧の保存に失敗：{error}",
+        "确定要删除从者列表和羁绊数据缓存吗？":
+            "サーヴァント一覧と絆データのキャッシュを削除しますか？",
+        "正在处理数据，请稍后再清除缓存。":
+            "データ処理中です。後でもう一度キャッシュを削除してください。",
+        "当前没有可清除的缓存。": "削除できるキャッシュがありません。",
+        "缓存已清除。": "キャッシュを削除しました。",
+        "接口返回 HTTP {code}。": "APIがHTTP {code}を返しました。",
+        "网络请求失败：{reason}": "ネットワーク要求に失敗：{reason}",
+        "网络请求超时。": "ネットワーク要求がタイムアウトしました。",
+        "返回内容不是有效的 JSON。": "応答が有効なJSONではありません。",
+        "从者列表格式异常。": "サーヴァント一覧の形式が不正です。",
+        "从者列表为空。": "サーヴァント一覧が空です。",
+        "从者数据格式异常。": "サーヴァントデータの形式が不正です。",
+        "羁绊数据格式异常。": "絆データの形式が不正です。",
+        "当前羁绊等级超出可用范围": "現在の絆レベルが範囲外です",
+        "目标羁绊等级超出可用范围": "目標の絆レベルが範囲外です",
+        "目标羁绊等级不能低于当前羁绊等级":
+            "目標レベルは現在のレベル以上にしてください",
+        "距离下一羁绊超出当前等级范围":
+            "次の絆までの残りポイントが現在レベルの範囲を超えています",
     },
 }
 
 CHANGELOG_TEXTS = {
     "zh": CHANGELOG_TEXT,
-    "en": """v1.1.4 · 2026-11-30
+    "en": """v1.2.1 · 2026-12-05
+· Added the Bond Calculation tab with five servant slots based on the Excel layout
+· Integrated the Atlas Academy NA API for manual servant-list updates and per-servant bond data
+· Added class filtering for servant selection
+· Cached servant lists and bond data locally, with cache statistics and Clear cache
+· Added bond gap, runs needed, and loading progress
+
+v1.1.4 · 2026-11-30
 · Renamed the event page label to “Mooncell Event Page”
 · Added Chinese / English / Japanese interface switching
 · Only built-in text is translated; scraped item names are never translated and AP stays as AP
@@ -328,7 +481,14 @@ v1.0.0 · 2026-10-26
 · Remaining AP, shop requirements, owned amounts, bonuses and completion check
 · Manual refresh, restart memory and a soft-color interface
 """,
-    "ja": """v1.1.4 · 2026-11-30
+    "ja": """v1.2.1 · 2026-12-05
+· Excelのレイアウトに基づく「絆計算」タブを追加（5体まで同時計算）
+· Atlas Academy NA APIを導入し、サーヴァント一覧の手動更新と個別の絆データ取得に対応
+· サーヴァント選択時にクラス絞り込みを追加
+· サーヴァント一覧と絆データをローカルキャッシュし、統計表示とキャッシュ削除に対応
+· 絆の不足分、必要周回数、読み込み進捗を追加
+
+v1.1.4 · 2026-11-30
 · 「イベントページ」を「Mooncellイベントページ」に変更
 · 中国語 / English / 日本語のUI切り替えを追加
 · 切り替え対象はソフト内の固定文言のみ。取得したアイテム名は翻訳せず、APもそのまま表示
@@ -366,6 +526,41 @@ v1.0.0 · 2026-10-26
 · 残りAP、ショップ必要数、所持数、ボーナス、達成判定に対応
 · 手動再計算、終了時の記憶、淡色テーマに対応
 """,
+}
+
+
+BOND_CLASS_ORDER = (
+    "saber", "archer", "lancer", "rider", "caster", "assassin", "berserker",
+    "shielder", "ruler", "avenger", "alterEgo", "moonCancer", "foreigner",
+    "pretender", "beast", "beastEresh", "beastI", "beastII", "beastIIIR",
+    "beastIIIL", "beastIV", "loreGrandCaster", "uOlgaMarieFlareCollection",
+    "uOlgaMarieAquaCollection",
+)
+BOND_CLASS_LABELS = {
+    "saber": {"zh": "剑士", "en": "Saber", "ja": "セイバー"},
+    "archer": {"zh": "弓兵", "en": "Archer", "ja": "アーチャー"},
+    "lancer": {"zh": "枪兵", "en": "Lancer", "ja": "ランサー"},
+    "rider": {"zh": "骑兵", "en": "Rider", "ja": "ライダー"},
+    "caster": {"zh": "魔术师", "en": "Caster", "ja": "キャスター"},
+    "assassin": {"zh": "暗杀者", "en": "Assassin", "ja": "アサシン"},
+    "berserker": {"zh": "狂战士", "en": "Berserker", "ja": "バーサーカー"},
+    "shielder": {"zh": "盾兵", "en": "Shielder", "ja": "シールダー"},
+    "ruler": {"zh": "裁定者", "en": "Ruler", "ja": "ルーラー"},
+    "avenger": {"zh": "复仇者", "en": "Avenger", "ja": "アヴェンジャー"},
+    "alterEgo": {"zh": "他人格", "en": "Alter Ego", "ja": "アルターエゴ"},
+    "moonCancer": {"zh": "月之癌", "en": "Moon Cancer", "ja": "ムーンキャンサー"},
+    "foreigner": {"zh": "降临者", "en": "Foreigner", "ja": "フォーリナー"},
+    "pretender": {"zh": "伪装者", "en": "Pretender", "ja": "プリテンダー"},
+    "beast": {"zh": "兽", "en": "Beast", "ja": "ビースト"},
+    "beastEresh": {"zh": "兽（艾蕾）", "en": "Beast (Eresh)", "ja": "ビースト（エレシュ）"},
+    "beastI": {"zh": "兽Ⅰ", "en": "Beast I", "ja": "ビーストⅠ"},
+    "beastII": {"zh": "兽Ⅱ", "en": "Beast II", "ja": "ビーストⅡ"},
+    "beastIIIR": {"zh": "兽ⅢR", "en": "Beast III/R", "ja": "ビーストⅢ/R"},
+    "beastIIIL": {"zh": "兽ⅢL", "en": "Beast III/L", "ja": "ビーストⅢ/L"},
+    "beastIV": {"zh": "兽Ⅳ", "en": "Beast IV", "ja": "ビーストⅣ"},
+    "loreGrandCaster": {"zh": "冠位魔术师", "en": "Grand Caster", "ja": "グランドキャスター"},
+    "uOlgaMarieFlareCollection": {"zh": "奥尔加玛丽（火）", "en": "Olga Marie (Flare)", "ja": "オルガマリー（炎）"},
+    "uOlgaMarieAquaCollection": {"zh": "奥尔加玛丽（水）", "en": "Olga Marie (Aqua)", "ja": "オルガマリー（水）"},
 }
 
 
@@ -952,6 +1147,148 @@ def scrape_shop_from_url(url: str) -> ScrapedShop:
 
 
 # ---------------------------------------------------------------------------
+# Atlas Academy：从者列表与羁绊数据
+# ---------------------------------------------------------------------------
+
+
+class AtlasError(ValueError):
+    """Atlas Academy 请求或数据格式错误。"""
+
+
+def _http_get_json(url: str, timeout: float, progress=None) -> Any:
+    request = urllib.request.Request(url, headers=ATLAS_HEADERS)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            total = int(response.headers.get("Content-Length") or 0)
+            chunks = []
+            received = 0
+            while True:
+                chunk = response.read(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                received += len(chunk)
+                if progress is not None:
+                    try:
+                        progress(received, total)
+                    except Exception:
+                        pass
+            raw = b"".join(chunks)
+    except urllib.error.HTTPError as exc:
+        raise AtlasError(f"接口返回 HTTP {exc.code}。") from None
+    except urllib.error.URLError as exc:
+        raise AtlasError(f"网络请求失败：{getattr(exc, 'reason', exc)}") from None
+    except TimeoutError:
+        raise AtlasError("网络请求超时。") from None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise AtlasError("返回内容不是有效的 JSON。") from None
+
+
+def fetch_servant_list(progress=None) -> list[dict[str, Any]]:
+    data = _http_get_json(SERVANT_LIST_URL, timeout=600, progress=progress)
+    if not isinstance(data, list):
+        raise AtlasError("从者列表格式异常。")
+    servants: list[dict[str, Any]] = []
+    seen = set()
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        servant_id = item.get("id")
+        if not isinstance(servant_id, int) or servant_id in seen:
+            continue
+        seen.add(servant_id)
+        name = item.get("name") or item.get("originalName") or f"Servant {servant_id}"
+        servants.append({
+            "id": servant_id,
+            "name": str(name),
+            "originalName": str(item.get("originalName") or ""),
+            "className": str(item.get("className") or "unknown"),
+            "classId": item.get("classId"),
+            "collectionNo": item.get("collectionNo"),
+            "type": str(item.get("type") or "normal"),
+            "rarity": item.get("rarity"),
+        })
+    if not servants:
+        raise AtlasError("从者列表为空。")
+    return servants
+
+
+def fetch_servant_bond(servant_id: int) -> dict[str, Any]:
+    data = _http_get_json(
+        SERVANT_DETAIL_URL.format(id=servant_id),
+        timeout=60,
+    )
+    if not isinstance(data, dict):
+        raise AtlasError("从者数据格式异常。")
+    growth = data.get("bondGrowth")
+    if growth is None:
+        growth = []
+    if not isinstance(growth, list):
+        raise AtlasError("羁绊数据格式异常。")
+    clean_growth: list[int] = []
+    for value in growth:
+        if isinstance(value, (int, float)) and math.isfinite(value):
+            clean_growth.append(int(value))
+    return {
+        "id": servant_id,
+        "name": str(data.get("name") or ""),
+        "originalName": str(data.get("originalName") or ""),
+        "className": str(data.get("className") or "unknown"),
+        "bondGrowth": clean_growth,
+        "fetched_at": datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+def bond_gap(
+    growth: list[int],
+    current_level: int,
+    remaining_to_next: float,
+    target_level: int,
+    per_run: float,
+) -> tuple[int, int | None]:
+    """计算待打羁绊与待打局数。
+
+    bondGrowth 是每级累计羁绊点数：growth[0] 表示到达 1 级所需累计点数。
+    remaining_to_next 表示当前等级升到下一级还差的点数。
+    """
+    if not growth:
+        raise InputError("该从者无完整羁绊数据")
+    max_level = len(growth)
+    if current_level < 0 or current_level > max_level:
+        raise InputError("当前羁绊等级超出可用范围")
+    if target_level < 1 or target_level > max_level:
+        raise InputError("目标羁绊等级超出可用范围")
+    if target_level < current_level:
+        raise InputError("目标羁绊等级不能低于当前羁绊等级")
+    if current_level == max_level:
+        pending = 0
+    else:
+        step_start = growth[current_level - 1] if current_level > 0 else 0
+        step_total = growth[current_level] - step_start
+        if remaining_to_next < 0 or remaining_to_next > step_total:
+            raise InputError("距离下一羁绊超出当前等级范围")
+        current_points = growth[current_level] - remaining_to_next
+        target_points = growth[target_level - 1]
+        pending = max(0, int(round(target_points - current_points)))
+    if pending <= 0:
+        runs: int | None = 0
+    elif per_run <= 0:
+        runs = None
+    else:
+        runs = math.ceil(pending / per_run)
+    return pending, runs
+
+
+def class_display_name(className: str, language: str) -> str:
+    labels = BOND_CLASS_LABELS.get(className)
+    if labels:
+        return labels.get(language) or labels.get("en") or className
+    return className
+
+
+# ---------------------------------------------------------------------------
 # 滚动容器
 # ---------------------------------------------------------------------------
 
@@ -1057,6 +1394,22 @@ class FgoCalculatorApp:
         self._closing = False
         self._scraping = False
         self._scrape_queue: queue.Queue[tuple[ScrapedShop | None, str | None]] = queue.Queue()
+        self.active_page = "materials"
+
+        self.cache_dir = self.state_path.parent / "cache"
+        self.servant_cache_path = self.cache_dir / "servants_na.json"
+        self.bond_cache_path = self.cache_dir / "bond_na.json"
+        self._servant_list: list[dict[str, Any]] = []
+        self._servant_meta: dict[str, Any] = {}
+        self._bond_cache: dict[str, dict[str, Any]] = {}
+        self._bond_slots: list[dict[str, Any]] = []
+        self._bond_queue: queue.Queue[tuple[Any, ...]] = queue.Queue()
+        self._bond_poll_job: str | None = None
+        self._list_updating = False
+        self._list_generation = 0
+        self._bond_tokens: list[int] = [0] * BOND_SLOT_COUNT
+        self._bond_fetching: dict[int, set[int]] = {}
+        self._bond_progress_visible = False
 
         self.item_vars: list[dict[str, Any]] = []
         self.held_vars: list[tk.StringVar] = []
@@ -1075,12 +1428,15 @@ class FgoCalculatorApp:
         self._header_base: list[str] = []
         self._active_highlight: tuple[int, int] | None = None
 
+        self._load_cache_files()
         self._build_ui()
         self._collect_static_i18n()
         self._load_state()
 
         self._suspend_events = False
         self._apply_language(announce=False, persist=False)
+        self._restore_bond_slots_from_state()
+        self.switch_page(self.active_page, scroll=False)
         self._schedule_clock()
 
         if self._last_results is None:
@@ -1104,7 +1460,7 @@ class FgoCalculatorApp:
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
         width = min(1000, max(920, screen_w - 160))
-        height = min(1270, max(720, screen_h - 100))
+        height = min(1290, max(720, screen_h - 100))
         x = max(0, (screen_w - width) // 2)
         y = max(0, (screen_h - height) // 2 - 15)
         self.root.geometry(f"{width}x{height}+{x}+{y}")
@@ -1143,6 +1499,8 @@ class FgoCalculatorApp:
             ),
             (r"^网页请求失败：HTTP (\d+)。$", "网页请求失败：HTTP {code}。", ("code",)),
             (r"^无法连接网页：(.+)$", "无法连接网页：{reason}", ("reason",)),
+            (r"^接口返回 HTTP (\d+)。$", "接口返回 HTTP {code}。", ("code",)),
+            (r"^网络请求失败：(.+)$", "网络请求失败：{reason}", ("reason",)),
         )
         for pattern, template, names in patterns:
             match = re.match(pattern, message)
@@ -1201,6 +1559,12 @@ class FgoCalculatorApp:
             self.countdown_note_var.set(self._t("按小时向下取整"))
             self.ap_note_var.set(self._t("每小时恢复 12 AP"))
             self._update_last_refresh_label()
+        if hasattr(self, "_bond_slots"):
+            if not self._list_updating:
+                self._refresh_bond_selectors_for_language()
+            else:
+                self._update_cache_stats()
+                self.bond_cache_status_var.set(self._t("正在下载从者列表…"))
         if announce:
             if self._scraping:
                 self._set_status(self._t("正在抓取活动页面，请稍候…"), "neutral")
@@ -1317,13 +1681,74 @@ class FgoCalculatorApp:
         self._scrollframe = ScrollableFrame(self.root)
         self._scrollframe.pack(fill="both", expand=True)
         body = tk.Frame(self._scrollframe.inner, bg=BG)
-        body.pack(fill="both", expand=True, padx=30, pady=(18, 6))
+        body.pack(fill="both", expand=True, padx=30, pady=(12, 4))
         body.grid_columnconfigure(0, weight=1)
 
         self._build_header(body)
-        self._build_controls(body)
-        self._build_status_line(body)
-        self._build_table(body)
+        self._build_tabbar(body)
+
+        self.page_container = tk.Frame(body, bg=BG)
+        self.page_container.grid(row=2, column=0, sticky="nsew")
+        self.page_container.grid_columnconfigure(0, weight=1)
+
+        self.material_page = tk.Frame(self.page_container, bg=BG)
+        self.material_page.grid(row=0, column=0, sticky="nsew")
+        self.material_page.grid_columnconfigure(0, weight=1)
+        self.bond_page = tk.Frame(self.page_container, bg=BG)
+        self.bond_page.grid(row=0, column=0, sticky="nsew")
+        self.bond_page.grid_columnconfigure(0, weight=1)
+
+        self._build_controls(self.material_page)
+        self._build_status_line(self.material_page)
+        self._build_table(self.material_page)
+        self._build_bond_page(self.bond_page)
+
+    def _build_tabbar(self, parent: tk.Frame) -> None:
+        bar = tk.Frame(parent, bg=BG)
+        bar.grid(row=1, column=0, sticky="ew", pady=(6, 4))
+        self._tab_buttons: dict[str, tk.Button] = {}
+        for key, text in (("materials", "活动材料计算"), ("bond", "羁绊计算")):
+            button = tk.Button(
+                bar,
+                text=text,
+                command=lambda page=key: self.switch_page(page),
+                bg="#ECE9E1",
+                fg=MUTED,
+                activebackground="#E1DDD3",
+                activeforeground=INK,
+                relief="flat",
+                bd=0,
+                highlightthickness=0,
+                font=self._font(9, "bold"),
+                cursor="hand2",
+                padx=18,
+                pady=4,
+            )
+            button.pack(side="left", padx=(0, 6))
+            self._tab_buttons[key] = button
+
+    def _style_tab_buttons(self) -> None:
+        for key, button in getattr(self, "_tab_buttons", {}).items():
+            if key == self.active_page:
+                button.configure(bg=ACCENT, fg=BUTTON_TEXT, activebackground=ACCENT_DARK)
+            else:
+                button.configure(bg="#ECE9E1", fg=MUTED, activebackground="#E1DDD3")
+
+    def switch_page(self, page: str, scroll: bool = True) -> None:
+        if page not in ("materials", "bond"):
+            page = "materials"
+        self.active_page = page
+        if page == "materials":
+            self.bond_page.grid_remove()
+            self.material_page.grid()
+        else:
+            self.material_page.grid_remove()
+            self.bond_page.grid()
+        self._style_tab_buttons()
+        if scroll and self._scrollframe is not None:
+            self._scrollframe.canvas.yview_moveto(0)
+        if not self._suspend_events:
+            self._schedule_save()
 
     def _build_header(self, parent: tk.Frame) -> None:
         header = tk.Frame(parent, bg=BG)
@@ -1434,7 +1859,7 @@ class FgoCalculatorApp:
 
     def _build_controls(self, parent: tk.Frame) -> None:
         card = self._card(parent)
-        card.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+        card.grid(row=0, column=0, sticky="ew", pady=(0, 0))
         inner = tk.Frame(card, bg=CARD)
         inner.pack(fill="x", padx=20, pady=8)
         inner.grid_columnconfigure(0, weight=0, minsize=300)
@@ -1592,7 +2017,7 @@ class FgoCalculatorApp:
 
     def _build_status_line(self, parent: tk.Frame) -> None:
         status = tk.Frame(parent, bg=BG)
-        status.grid(row=2, column=0, sticky="ew", pady=(6, 5))
+        status.grid(row=1, column=0, sticky="ew", pady=(6, 5))
         status.grid_columnconfigure(1, weight=1)
         self.status_dot = tk.Label(
             status,
@@ -1624,7 +2049,7 @@ class FgoCalculatorApp:
 
     def _build_table(self, parent: tk.Frame) -> None:
         card = self._card(parent)
-        card.grid(row=3, column=0, sticky="nsew", pady=(0, 0))
+        card.grid(row=2, column=0, sticky="nsew", pady=(0, 0))
         card.grid_columnconfigure(0, weight=1)
         inner = tk.Frame(card, bg=CARD)
         inner.pack(fill="both", expand=True, padx=16, pady=(10, 8))
@@ -1968,6 +2393,920 @@ class FgoCalculatorApp:
     # 行列高亮与编辑焦点
     # ------------------------------------------------------------------
 
+    def _build_bond_page(self, parent: tk.Frame) -> None:
+        cache_card = self._card(parent)
+        cache_card.grid(row=0, column=0, sticky="ew")
+        cache_inner = tk.Frame(cache_card, bg=CARD)
+        cache_inner.pack(fill="x", padx=20, pady=12)
+        cache_top = tk.Frame(cache_inner, bg=CARD)
+        cache_top.pack(fill="x")
+        tk.Label(
+            cache_top,
+            text="从者数据缓存",
+            bg=CARD,
+            fg=INK,
+            font=self._font(13, "bold"),
+        ).pack(side="left")
+        self.bond_clear_button = tk.Button(
+            cache_top,
+            text="清除缓存",
+            command=self.clear_bond_cache,
+            bg="#F2E7E2",
+            fg=RED_TEXT,
+            activebackground="#EAD8D2",
+            activeforeground=RED_TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=self._font(9),
+            cursor="hand2",
+            padx=10,
+            pady=4,
+        )
+        self.bond_clear_button.pack(side="right")
+        self.bond_update_button = tk.Button(
+            cache_top,
+            text="更新从者列表",
+            command=self.start_servant_list_update,
+            bg=ACCENT,
+            fg=BUTTON_TEXT,
+            activebackground=ACCENT_DARK,
+            activeforeground=BUTTON_TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=self._font(9, "bold"),
+            cursor="hand2",
+            padx=12,
+            pady=4,
+        )
+        self.bond_update_button.pack(side="right", padx=(0, 8))
+
+        self.bond_cache_stats_var = tk.StringVar(value="")
+        tk.Label(
+            cache_inner,
+            textvariable=self.bond_cache_stats_var,
+            bg=CARD,
+            fg=MUTED,
+            font=self._font(9),
+            anchor="w",
+        ).pack(fill="x", pady=(8, 0))
+
+        progress_row = tk.Frame(cache_inner, bg=CARD)
+        progress_row.pack(fill="x", pady=(6, 0))
+        self.bond_progress_track = tk.Frame(progress_row, bg=LINE, height=4)
+        self.bond_progress_track.pack(fill="x")
+        self.bond_progress_track.pack_propagate(False)
+        self.bond_progress_fill = tk.Frame(self.bond_progress_track, bg=ACCENT)
+        self.bond_progress_fill.place(x=0, y=0, relheight=1, relwidth=0)
+
+        self.bond_cache_status_var = tk.StringVar(value="")
+        self.bond_cache_status_label = tk.Label(
+            cache_inner,
+            textvariable=self.bond_cache_status_var,
+            bg=CARD,
+            fg=FAINT,
+            font=self._font(8),
+            anchor="w",
+        )
+        self.bond_cache_status_label.pack(fill="x", pady=(4, 0))
+
+        table_card = self._card(parent)
+        table_card.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        table_inner = tk.Frame(table_card, bg=CARD)
+        table_inner.pack(fill="x", padx=16, pady=(12, 10))
+        heading = tk.Frame(table_inner, bg=CARD)
+        heading.pack(fill="x", pady=(0, 8))
+        tk.Label(
+            heading,
+            text="羁绊计算",
+            bg=CARD,
+            fg=INK,
+            font=self._font(14, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            heading,
+            text="  5 名从者可同时计算",
+            bg=CARD,
+            fg=FAINT,
+            font=self._font(8),
+        ).pack(side="left", pady=(4, 0))
+
+        try:
+            style = ttk.Style(self.root)
+            style.theme_use("clam")
+            style.configure(
+                "Bond.TCombobox",
+                fieldbackground=INPUT_BG,
+                background=INPUT_BG,
+                foreground=INK,
+                arrowcolor=ACCENT,
+                bordercolor=BORDER,
+                lightcolor=BORDER,
+                darkcolor=BORDER,
+                padding=2,
+            )
+            style.map(
+                "Bond.TCombobox",
+                fieldbackground=[("readonly", INPUT_BG)],
+                selectbackground=[("readonly", INPUT_BG)],
+                selectforeground=[("readonly", INK)],
+            )
+        except tk.TclError:
+            pass
+
+        table_shell = tk.Frame(table_inner, bg=GRID)
+        table_shell.pack(fill="x")
+        table = tk.Frame(table_shell, bg=GRID)
+        table.pack(fill="x", padx=1, pady=1)
+        table.grid_columnconfigure(0, weight=0, minsize=154)
+        for j in range(1, 6):
+            table.grid_columnconfigure(j, weight=1, minsize=132, uniform="bond_slot")
+
+        header_label = tk.Label(
+            table,
+            text="从者",
+            bg=HEADER_BG,
+            fg=INK,
+            font=self._font(10, "bold"),
+            padx=8,
+            pady=8,
+        )
+        header_label.grid(row=0, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
+
+        self._bond_slots = []
+        for i in range(BOND_SLOT_COUNT):
+            slot = self._build_bond_slot(table, i, i + 1)
+            self._bond_slots.append(slot)
+
+        row_defs = (
+            ("当前羁绊等级", "current"),
+            ("距离下一羁绊", "remaining"),
+            ("每局牵绊收益", "per_run"),
+            ("目标羁绊等级", "target"),
+        )
+        for row_index, (label, key) in enumerate(row_defs, start=1):
+            tk.Label(
+                table,
+                text=label,
+                bg=SUMMARY_LABEL_BG,
+                fg=INK,
+                font=self._font(10),
+                padx=8,
+                pady=3,
+            ).grid(row=row_index, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
+            for i, slot in enumerate(self._bond_slots):
+                entry = self._entry(
+                    table,
+                    slot[f"{key}_var"],
+                    justify="center",
+                    font=self._num_font(10),
+                    width=10,
+                    bordered=False,
+                )
+                entry.grid(
+                    row=row_index,
+                    column=i + 1,
+                    sticky="nsew",
+                    padx=(0, 1),
+                    pady=(0, 1),
+                    ipady=2,
+                )
+                slot[f"{key}_entry"] = entry
+
+        for row_index, (label, var_key) in enumerate(
+            (("待打羁绊", "pending_var"), ("待打局数", "runs_var")), start=5
+        ):
+            tk.Label(
+                table,
+                text=label,
+                bg=SUMMARY_LABEL_BG,
+                fg=INK,
+                font=self._font(10, "bold"),
+                padx=8,
+                pady=3,
+            ).grid(row=row_index, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
+            for i, slot in enumerate(self._bond_slots):
+                label_widget = self._output(
+                    table,
+                    slot[var_key],
+                    bold=True,
+                    size=10,
+                )
+                label_widget.grid(
+                    row=row_index,
+                    column=i + 1,
+                    sticky="nsew",
+                    padx=(0, 1),
+                    pady=(0, 1),
+                )
+
+        note = tk.Label(
+            table_inner,
+            text=(
+                "选择职阶后再选择从者；首次选择会从 Atlas Academy 获取羁绊数据。"
+                "「距离下一羁绊」填写当前等级升到下一级还差的点数，留空按刚开始当前等级计算。"
+                "待打局数向上取整。"
+            ),
+            bg=CARD,
+            fg=FAINT,
+            font=self._font(8),
+            justify="left",
+            anchor="w",
+            wraplength=1080,
+        )
+        note.pack(fill="x", pady=(8, 0))
+        table_inner.bind(
+            "<Configure>",
+            lambda e: note.configure(wraplength=max(600, e.width - 8)),
+            add="+",
+        )
+        self._setup_bond_slots_from_cache()
+
+    def _build_bond_slot(self, table: tk.Frame, index: int, number: int) -> dict[str, Any]:
+        cell = tk.Frame(table, bg=HEADER_BG)
+        cell.grid(row=0, column=index + 1, sticky="nsew", padx=(0, 1), pady=(0, 1))
+        tk.Label(
+            cell,
+            text=f"从者 {number}",
+            bg=HEADER_BG,
+            fg=INK,
+            font=self._font(9, "bold"),
+            anchor="w",
+        ).pack(fill="x", padx=7, pady=(5, 2))
+        class_var = tk.StringVar(value=self._t("全部"))
+        servant_var = tk.StringVar(value="")
+        current_var = tk.StringVar(value="")
+        remaining_var = tk.StringVar(value="")
+        per_run_var = tk.StringVar(value="")
+        target_var = tk.StringVar(value="")
+        pending_var = tk.StringVar(value="—")
+        runs_var = tk.StringVar(value="—")
+        status_var = tk.StringVar(value="")
+        class_combo = ttk.Combobox(
+            cell,
+            textvariable=class_var,
+            state="readonly",
+            width=10,
+            font=self._font(9),
+            style="Bond.TCombobox",
+        )
+        class_combo.pack(fill="x", padx=6, pady=(2, 2))
+        servant_combo = ttk.Combobox(
+            cell,
+            textvariable=servant_var,
+            state="readonly",
+            width=14,
+            font=self._font(9),
+            style="Bond.TCombobox",
+        )
+        servant_combo.pack(fill="x", padx=6)
+        status_label = tk.Label(
+            cell,
+            textvariable=status_var,
+            bg=HEADER_BG,
+            fg=FAINT,
+            font=self._font(8),
+            justify="left",
+            anchor="w",
+            wraplength=125,
+        )
+        status_label.pack(fill="x", padx=7, pady=(3, 6))
+        slot: dict[str, Any] = {
+            "index": index,
+            "class_var": class_var,
+            "servant_var": servant_var,
+            "current_var": current_var,
+            "remaining_var": remaining_var,
+            "per_run_var": per_run_var,
+            "target_var": target_var,
+            "pending_var": pending_var,
+            "runs_var": runs_var,
+            "status_var": status_var,
+            "class_combo": class_combo,
+            "servant_combo": servant_combo,
+            "status_label": status_label,
+            "selected_class": "",
+            "selected_servant": None,
+            "bond_data": None,
+            "servant_map": {},
+            "loading": False,
+            "suppress": False,
+        }
+        class_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _e, i=index: self._on_bond_class_change(i),
+        )
+        servant_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _e, i=index: self._on_bond_servant_change(i),
+        )
+        for key in ("current", "remaining", "per_run", "target"):
+            slot[f"{key}_var"].trace_add(
+                "write",
+                lambda *_a, i=index: self._on_bond_field_change(i),
+            )
+        return slot
+
+    # ------------------------------------------------------------------
+    # 从者缓存
+    # ------------------------------------------------------------------
+
+    def _load_cache_files(self) -> None:
+        self._servant_list = []
+        self._servant_meta = {}
+        self._bond_cache = {}
+        try:
+            if self.servant_cache_path.exists():
+                payload = json.loads(self.servant_cache_path.read_text(encoding="utf-8"))
+                servants = payload.get("servants") if isinstance(payload, dict) else None
+                if isinstance(servants, list):
+                    self._servant_list = [
+                        item for item in servants
+                        if isinstance(item, dict) and isinstance(item.get("id"), int)
+                    ]
+                    self._servant_meta = {
+                        "fetched_at": payload.get("fetched_at", ""),
+                        "count": len(self._servant_list),
+                    }
+        except Exception:
+            self._servant_list = []
+            self._servant_meta = {}
+        try:
+            if self.bond_cache_path.exists():
+                payload = json.loads(self.bond_cache_path.read_text(encoding="utf-8"))
+                bond_data = payload.get("servants") if isinstance(payload, dict) else payload
+                if isinstance(bond_data, dict):
+                    self._bond_cache = {
+                        str(key): value for key, value in bond_data.items()
+                        if isinstance(value, dict)
+                    }
+        except Exception:
+            self._bond_cache = {}
+
+    def _save_servant_cache(self, servants: list[dict[str, Any]], fetched_at: str) -> None:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": BOND_CACHE_VERSION,
+            "region": "NA",
+            "source": SERVANT_LIST_URL,
+            "fetched_at": fetched_at,
+            "servants": servants,
+        }
+        self._atomic_json_write(self.servant_cache_path, payload)
+        self._servant_meta = {"fetched_at": fetched_at, "count": len(servants)}
+
+    def _save_bond_cache(self) -> None:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": BOND_CACHE_VERSION,
+            "region": "NA",
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "servants": self._bond_cache,
+        }
+        self._atomic_json_write(self.bond_cache_path, payload)
+
+    @staticmethod
+    def _atomic_json_write(path: Path, payload: Any) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, path)
+
+    def _playable_servants(self) -> list[dict[str, Any]]:
+        return [
+            item for item in self._servant_list
+            if item.get("type") in ("normal", "heroine")
+        ]
+
+    def _cache_size(self) -> int:
+        total = 0
+        for path in (self.servant_cache_path, self.bond_cache_path):
+            try:
+                if path.exists():
+                    total += path.stat().st_size
+            except OSError:
+                pass
+        return total
+
+    @staticmethod
+    def _format_size(size: int) -> str:
+        if size < 1024:
+            return f"{size} B"
+        if size < 1024 * 1024:
+            return f"{size / 1024:.1f} KB"
+        return f"{size / (1024 * 1024):.1f} MB"
+
+    def _cache_stats_text(self) -> str:
+        playable = len(self._playable_servants())
+        total = len(self._servant_list)
+        bonds = len(self._bond_cache)
+        size = self._format_size(self._cache_size())
+        fetched = self._servant_meta.get("fetched_at", "")
+        fetched_display = self._format_iso(fetched) if fetched else "—"
+        return self._t(
+            "从者缓存：{playable}/{total} 名 · 羁绊数据：{bonds} 名 · 缓存：{size} · 更新：{time}",
+            playable=playable,
+            total=total,
+            bonds=bonds,
+            size=size,
+            time=fetched_display,
+        )
+
+    def _update_cache_stats(self) -> None:
+        if hasattr(self, "bond_cache_stats_var"):
+            self.bond_cache_stats_var.set(self._cache_stats_text())
+        if hasattr(self, "bond_update_button"):
+            self.bond_update_button.configure(
+                state="disabled" if self._list_updating else "normal",
+                text=self._t("更新中…") if self._list_updating else self._t("更新从者列表"),
+            )
+        if hasattr(self, "bond_clear_button"):
+            self.bond_clear_button.configure(
+                state="normal" if (self._servant_list or self._bond_cache) and not self._list_updating
+                else "disabled"
+            )
+
+    def _class_options(self) -> tuple[list[str], dict[str, str]]:
+        classes = {item.get("className") for item in self._playable_servants() if item.get("className")}
+        ordered = [name for name in BOND_CLASS_ORDER if name in classes]
+        ordered.extend(sorted(name for name in classes if name not in BOND_CLASS_ORDER))
+        labels = [self._t("全部")]
+        mapping = {labels[0]: ""}
+        for className in ordered:
+            label = class_display_name(className, self.language)
+            if label in mapping:
+                label = f"{label} ({className})"
+            labels.append(label)
+            mapping[label] = className
+        return labels, mapping
+
+    def _servant_display(self, servant: dict[str, Any]) -> str:
+        return str(
+            servant.get("name")
+            or servant.get("originalName")
+            or servant.get("id")
+        )
+
+    def _setup_bond_slots_from_cache(self) -> None:
+        if not hasattr(self, "_bond_slots") or not self._bond_slots:
+            return
+        labels, mapping = self._class_options()
+        available = bool(self._servant_list)
+        for slot in self._bond_slots:
+            slot["selected_class"] = ""
+            slot["selected_servant"] = None
+            slot["bond_data"] = None
+            slot["servant_map"] = {}
+            slot["class_var"].set(labels[0])
+            slot["servant_var"].set("")
+            for key in ("current", "remaining", "per_run", "target"):
+                slot[f"{key}_var"].set("")
+            slot["pending_var"].set("—")
+            slot["runs_var"].set("—")
+            slot["class_combo"].configure(
+                values=labels,
+                state="readonly" if available else "disabled",
+            )
+            slot["servant_combo"].configure(
+                values=[],
+                state="readonly" if available else "disabled",
+            )
+            if available:
+                self._populate_bond_servant_options(slot)
+            self._set_bond_slot_status(slot)
+        if hasattr(self, "bond_cache_status_var"):
+            if available:
+                self.bond_cache_status_var.set(self._t("从者列表缓存已就绪，可选择职阶和从者。"))
+                self.bond_cache_status_label.configure(fg=FAINT)
+            else:
+                self.bond_cache_status_var.set(self._t("从者列表未缓存，请点击「更新从者列表」。"))
+                self.bond_cache_status_label.configure(fg=WARN)
+        if hasattr(self, "bond_progress_fill"):
+            self.bond_progress_fill.place_configure(relwidth=0)
+        self._update_cache_stats()
+
+    def _refresh_bond_selectors_for_language(self) -> None:
+        if not hasattr(self, "_bond_slots"):
+            return
+        labels, mapping = self._class_options()
+        for slot in self._bond_slots:
+            className = slot.get("selected_class") or ""
+            label = self._t("全部")
+            for candidate, value in mapping.items():
+                if value == className:
+                    label = candidate
+                    break
+            slot["suppress"] = True
+            try:
+                slot["class_combo"].configure(values=labels)
+                slot["class_var"].set(label)
+                self._populate_bond_servant_options(slot, preserve_id=slot.get("selected_servant", {}).get("id") if slot.get("selected_servant") else None)
+                self._set_bond_slot_status(slot, None)
+            finally:
+                slot["suppress"] = False
+        self._update_cache_stats()
+        if hasattr(self, "bond_cache_status_var"):
+            if self._servant_list:
+                self.bond_cache_status_var.set(self._t("从者列表缓存已就绪，可选择职阶和从者。"))
+                self.bond_cache_status_label.configure(fg=FAINT)
+            else:
+                self.bond_cache_status_var.set(self._t("从者列表未缓存，请点击「更新从者列表」。"))
+                self.bond_cache_status_label.configure(fg=WARN)
+
+    def _populate_bond_servant_options(self, slot: dict[str, Any], preserve_id: int | None = None) -> None:
+        className = slot.get("selected_class") or ""
+        servants = [
+            item for item in self._playable_servants()
+            if not className or item.get("className") == className
+        ]
+        servants.sort(
+            key=lambda item: (
+                item.get("collectionNo") if isinstance(item.get("collectionNo"), int) else 999999,
+                str(item.get("name", "")),
+            )
+        )
+        values: list[str] = []
+        mapping: dict[str, dict[str, Any]] = {}
+        for item in servants:
+            display = self._servant_display(item)
+            if display in mapping:
+                display = f"{display} [#{item.get('id')}]"
+            values.append(display)
+            mapping[display] = item
+        slot["servant_map"] = mapping
+        slot["servant_combo"].configure(
+            values=values,
+            state="readonly" if self._servant_list else "disabled",
+        )
+        selected = None
+        if preserve_id is not None:
+            for display, item in mapping.items():
+                if item.get("id") == preserve_id:
+                    selected = (display, item)
+                    break
+        if selected:
+            slot["selected_servant"] = selected[1]
+            slot["servant_var"].set(selected[0])
+        else:
+            slot["selected_servant"] = None
+            slot["bond_data"] = None
+            slot["servant_var"].set("")
+
+    def _set_bond_slot_status(self, slot: dict[str, Any], text: str | None = None) -> None:
+        color = FAINT
+        if text is None:
+            if not self._servant_list:
+                text = self._t("请先更新从者列表")
+            elif not slot.get("selected_servant"):
+                text = self._t("请选择从者")
+            elif slot.get("loading"):
+                text = self._t("正在获取羁绊数据…")
+            elif slot.get("error"):
+                text = self._t(
+                    "羁绊数据获取失败：{error}",
+                    error=self._localize_error(slot["error"]),
+                )
+                color = RED_TEXT
+            else:
+                data = slot.get("bond_data")
+                growth = data.get("bondGrowth") if isinstance(data, dict) else None
+                if not growth:
+                    text = self._t("该从者无完整羁绊数据")
+                    color = WARN
+                elif len(growth) < 15:
+                    text = self._t("羁绊数据最高等级：{level}", level=len(growth))
+                    color = WARN
+                else:
+                    text = self._t("已缓存羁绊数据")
+                    color = ACCENT_DARK
+        else:
+            if text in ("请选择从者", "请先更新从者列表"):
+                color = FAINT
+        slot["status_var"].set(text)
+        slot["status_label"].configure(fg=color)
+
+    def _on_bond_class_change(self, index: int) -> None:
+        if self._suspend_events or index >= len(self._bond_slots):
+            return
+        slot = self._bond_slots[index]
+        if slot.get("suppress"):
+            return
+        _, mapping = self._class_options()
+        className = mapping.get(slot["class_var"].get(), "")
+        slot["selected_class"] = className
+        slot["selected_servant"] = None
+        slot["bond_data"] = None
+        slot["loading"] = False
+        slot["error"] = None
+        slot["servant_var"].set("")
+        self._populate_bond_servant_options(slot)
+        slot["pending_var"].set("—")
+        slot["runs_var"].set("—")
+        self._set_bond_slot_status(slot)
+        self._schedule_save()
+
+    def _on_bond_servant_change(self, index: int) -> None:
+        if self._suspend_events or index >= len(self._bond_slots):
+            return
+        slot = self._bond_slots[index]
+        if slot.get("suppress"):
+            return
+        record = slot["servant_map"].get(slot["servant_var"].get())
+        slot["selected_servant"] = record
+        slot["bond_data"] = None
+        slot["error"] = None
+        if record is None:
+            slot["loading"] = False
+            self._recalculate_bond_slot(index)
+            self._set_bond_slot_status(slot)
+            self._schedule_save()
+            return
+        sid = record["id"]
+        cached = self._bond_cache.get(str(sid))
+        if cached:
+            slot["bond_data"] = cached
+            slot["loading"] = False
+            self._recalculate_bond_slot(index)
+            self._set_bond_slot_status(slot)
+        else:
+            self._ensure_bond_data(index)
+        self._schedule_save()
+
+    def _ensure_bond_data(self, index: int) -> None:
+        slot = self._bond_slots[index]
+        record = slot.get("selected_servant")
+        if not record:
+            return
+        sid = record["id"]
+        cached = self._bond_cache.get(str(sid))
+        if cached:
+            slot["bond_data"] = cached
+            slot["loading"] = False
+            self._recalculate_bond_slot(index)
+            self._set_bond_slot_status(slot)
+            return
+        if sid in self._bond_fetching:
+            self._bond_fetching[sid].add(index)
+            slot["loading"] = True
+            self._set_bond_slot_status(slot)
+            return
+        self._bond_fetching[sid] = {index}
+        slot["loading"] = True
+        slot["error"] = None
+        self._set_bond_slot_status(slot)
+        threading.Thread(
+            target=self._bond_worker,
+            args=(sid,),
+            daemon=True,
+        ).start()
+        self._ensure_bond_poller()
+
+    def _bond_worker(self, servant_id: int) -> None:
+        try:
+            data = fetch_servant_bond(servant_id)
+        except Exception as exc:
+            self._bond_queue.put(("bond_error", servant_id, str(exc)))
+        else:
+            self._bond_queue.put(("bond_done", servant_id, data))
+
+    def _ensure_bond_poller(self) -> None:
+        if self._bond_poll_job is None and not self._closing:
+            self._bond_poll_job = self.root.after(100, self._poll_bond_queue)
+
+    def _poll_bond_queue(self) -> None:
+        self._bond_poll_job = None
+        if self._closing:
+            return
+        while True:
+            try:
+                event = self._bond_queue.get_nowait()
+            except queue.Empty:
+                break
+            if not event:
+                continue
+            kind = event[0]
+            if kind == "list_progress":
+                _, received, total = event
+                pct = (received / total * 100) if total else 0
+                self.bond_progress_fill.place_configure(relwidth=max(0.0, min(1.0, pct / 100)))
+                if total:
+                    text = self._t(
+                        "正在下载从者列表：{percent}% · {done} / {total}",
+                        percent=f"{pct:.1f}",
+                        done=self._format_size(received),
+                        total=self._format_size(total),
+                    )
+                else:
+                    text = self._t("正在下载从者列表：{done}", done=self._format_size(received))
+                self.bond_cache_status_var.set(text)
+                self.bond_cache_status_label.configure(fg=MUTED)
+            elif kind == "list_parsing":
+                self.bond_cache_status_var.set(self._t("正在解析从者列表…"))
+                self.bond_cache_status_label.configure(fg=MUTED)
+            elif kind == "list_done":
+                _, records, fetched_at = event
+                self._finish_servant_list(records, fetched_at)
+            elif kind == "list_error":
+                _, error = event
+                self._list_updating = False
+                self.bond_progress_fill.place_configure(relwidth=0)
+                self.bond_cache_status_var.set(
+                    self._t(
+                        "从者列表更新失败：{error}",
+                        error=self._localize_error(error),
+                    )
+                )
+                self.bond_cache_status_label.configure(fg=RED_TEXT)
+                self._update_cache_stats()
+            elif kind == "bond_done":
+                _, servant_id, data = event
+                self._finish_bond_data(servant_id, data)
+            elif kind == "bond_error":
+                _, servant_id, error = event
+                waiters = self._bond_fetching.pop(servant_id, set())
+                for index in waiters:
+                    if index < len(self._bond_slots):
+                        slot = self._bond_slots[index]
+                        selected = slot.get("selected_servant")
+                        if selected and selected.get("id") == servant_id:
+                            slot["loading"] = False
+                            slot["error"] = error
+                            self._set_bond_slot_status(slot)
+        if self._list_updating or self._bond_fetching or not self._bond_queue.empty():
+            self._bond_poll_job = self.root.after(100, self._poll_bond_queue)
+
+    def _finish_servant_list(self, records: list[dict[str, Any]], fetched_at: str) -> None:
+        self._servant_list = records
+        self._servant_meta = {"fetched_at": fetched_at, "count": len(records)}
+        try:
+            self._save_servant_cache(records, fetched_at)
+        except Exception as exc:
+            self.bond_cache_status_var.set(self._t("从者列表保存失败：{error}", error=exc))
+            self.bond_cache_status_label.configure(fg=RED_TEXT)
+        self._list_updating = False
+        self.bond_progress_fill.place_configure(relwidth=1.0)
+        self._setup_bond_slots_from_cache()
+        self.bond_cache_status_var.set(self._t("从者列表更新完成：{count} 名", count=len(records)))
+        self.bond_cache_status_label.configure(fg=ACCENT_DARK)
+        self._update_cache_stats()
+        self._schedule_save()
+
+    def _finish_bond_data(self, servant_id: int, data: dict[str, Any]) -> None:
+        self._bond_cache[str(servant_id)] = data
+        try:
+            self._save_bond_cache()
+        except Exception:
+            pass
+        waiters = self._bond_fetching.pop(servant_id, set())
+        for index in waiters:
+            if index >= len(self._bond_slots):
+                continue
+            slot = self._bond_slots[index]
+            selected = slot.get("selected_servant")
+            if selected and selected.get("id") == servant_id:
+                slot["bond_data"] = data
+                slot["loading"] = False
+                slot["error"] = None
+                self._recalculate_bond_slot(index)
+                self._set_bond_slot_status(slot)
+        self._update_cache_stats()
+
+    def _recalculate_bond_slot(self, index: int) -> None:
+        if index >= len(self._bond_slots):
+            return
+        slot = self._bond_slots[index]
+        data = slot.get("bond_data")
+        growth = data.get("bondGrowth") if isinstance(data, dict) else None
+        if not growth:
+            slot["pending_var"].set("—")
+            slot["runs_var"].set("—")
+            return
+        try:
+            current = int(float(slot["current_var"].get().strip().replace(",", "")))
+            target = int(float(slot["target_var"].get().strip().replace(",", "")))
+            per_run = float(slot["per_run_var"].get().strip().replace(",", ""))
+            max_level = len(growth)
+            if current < 0 or current > max_level:
+                raise ValueError("current level")
+            if current == max_level:
+                remaining = 0.0
+            else:
+                step_start = growth[current - 1] if current > 0 else 0
+                step_total = growth[current] - step_start
+                raw_remaining = slot["remaining_var"].get().strip().replace(",", "")
+                remaining = float(raw_remaining) if raw_remaining else float(step_total)
+            pending, runs = bond_gap(growth, current, remaining, target, per_run)
+            slot["pending_var"].set(format_number(pending))
+            slot["runs_var"].set("—" if runs is None else f"{int(runs):,}")
+        except (ValueError, TypeError, InputError):
+            slot["pending_var"].set("—")
+            slot["runs_var"].set("—")
+
+    def _on_bond_field_change(self, index: int) -> None:
+        if self._suspend_events or index >= len(self._bond_slots):
+            return
+        slot = self._bond_slots[index]
+        if slot.get("suppress"):
+            return
+        self._recalculate_bond_slot(index)
+        self._schedule_save()
+
+    def start_servant_list_update(self) -> None:
+        if self._list_updating:
+            return
+        self._list_updating = True
+        self._update_cache_stats()
+        self.bond_update_button.configure(state="disabled", text=self._t("更新中…"))
+        self.bond_clear_button.configure(state="disabled")
+        self.bond_progress_fill.place_configure(relwidth=0)
+        self.bond_cache_status_var.set(self._t("正在下载从者列表…"))
+        self.bond_cache_status_label.configure(fg=MUTED)
+        threading.Thread(target=self._servant_list_worker, daemon=True).start()
+        self._ensure_bond_poller()
+
+    def _servant_list_worker(self) -> None:
+        try:
+            records = fetch_servant_list(
+                progress=lambda received, total: self._bond_queue.put(
+                    ("list_progress", received, total)
+                )
+            )
+            self._bond_queue.put(("list_parsing",))
+            self._bond_queue.put(
+                ("list_done", records, datetime.now().isoformat(timespec="seconds"))
+            )
+        except Exception as exc:
+            self._bond_queue.put(("list_error", str(exc)))
+
+    def clear_bond_cache(self) -> None:
+        if self._list_updating or self._bond_fetching:
+            self.bond_cache_status_var.set(self._t("正在处理数据，请稍后再清除缓存。"))
+            self.bond_cache_status_label.configure(fg=WARN)
+            return
+        if not (self._servant_list or self._bond_cache):
+            self.bond_cache_status_var.set(self._t("当前没有可清除的缓存。"))
+            self.bond_cache_status_label.configure(fg=FAINT)
+            return
+        if not messagebox.askyesno(
+            self._t("清除缓存"),
+            self._t("确定要删除从者列表和羁绊数据缓存吗？"),
+            parent=self.root,
+        ):
+            return
+        for path in (self.servant_cache_path, self.bond_cache_path):
+            try:
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                pass
+        self._servant_list = []
+        self._servant_meta = {}
+        self._bond_cache = {}
+        self._setup_bond_slots_from_cache()
+        self.bond_cache_status_var.set(self._t("缓存已清除。"))
+        self.bond_cache_status_label.configure(fg=ACCENT_DARK)
+        self.bond_progress_fill.place_configure(relwidth=0)
+        self._update_cache_stats()
+        self._schedule_save()
+
+    def _restore_bond_slots_from_state(self) -> None:
+        saved = getattr(self, "_bond_state_from_file", None)
+        if not isinstance(saved, list):
+            return
+        self._suspend_events = True
+        try:
+            for index, item in enumerate(saved[:BOND_SLOT_COUNT]):
+                if not isinstance(item, dict) or index >= len(self._bond_slots):
+                    continue
+                slot = self._bond_slots[index]
+                className = str(item.get("class_name") or "")
+                servant_id = item.get("servant_id")
+                for key in ("current", "remaining", "per_run", "target"):
+                    slot[f"{key}_var"].set(str(item.get(key, "")))
+                slot["selected_class"] = className
+                labels, mapping = self._class_options()
+                label = self._t("全部")
+                for candidate, value in mapping.items():
+                    if value == className:
+                        label = candidate
+                        break
+                slot["class_var"].set(label)
+                self._populate_bond_servant_options(slot, preserve_id=servant_id)
+                if slot.get("selected_servant"):
+                    slot["bond_data"] = self._bond_cache.get(str(servant_id))
+                    slot["loading"] = False
+                    slot["error"] = None
+                    self._recalculate_bond_slot(index)
+                    self._set_bond_slot_status(slot)
+                    if slot["bond_data"] is None:
+                        self.root.after(200, lambda i=index: self._ensure_bond_data(i))
+                else:
+                    self._set_bond_slot_status(slot)
+        finally:
+            self._suspend_events = False
+
     def _register_table_row(self, cells: list[tk.Widget | None]) -> None:
         row_index = len(self._table_rows)
         self._table_rows.append(cells)
@@ -2257,6 +3596,14 @@ class FgoCalculatorApp:
             if results_are_valid(results):
                 self._last_results = results
 
+            active_page = loaded.get("active_page", "materials")
+            if active_page in ("materials", "bond"):
+                self.active_page = active_page
+            bond_part = loaded.get("bond") if isinstance(loaded.get("bond"), dict) else {}
+            slots = bond_part.get("slots")
+            if isinstance(slots, list):
+                self._bond_state_from_file = slots
+
     def _collect_inputs(self) -> PlanningInput:
         end_text = self.end_date_var.get().strip()
         if not end_text:
@@ -2321,6 +3668,21 @@ class FgoCalculatorApp:
                 "stacks": [v.get() for v in self.stack_vars],
             },
             "results": self._last_results,
+            "active_page": self.active_page,
+            "bond": {
+                "slots": [
+                    {
+                        "class_name": slot.get("selected_class") or "",
+                        "servant_id": slot.get("selected_servant", {}).get("id")
+                        if slot.get("selected_servant") else None,
+                        "current": slot["current_var"].get(),
+                        "remaining": slot["remaining_var"].get(),
+                        "per_run": slot["per_run_var"].get(),
+                        "target": slot["target_var"].get(),
+                    }
+                    for slot in getattr(self, "_bond_slots", [])
+                ]
+            },
         }
 
     def _save_state(self) -> bool:
@@ -2628,6 +3990,11 @@ class FgoCalculatorApp:
         if self._clock_job is not None:
             try:
                 self.root.after_cancel(self._clock_job)
+            except Exception:
+                pass
+        if self._bond_poll_job is not None:
+            try:
+                self.root.after_cancel(self._bond_poll_job)
             except Exception:
                 pass
         self._save_state()
