@@ -37,12 +37,12 @@ from tkinter import messagebox, ttk
 # ---------------------------------------------------------------------------
 
 APP_TITLE = "FGO活动材料计算工具"
-APP_VERSION = "1.2.2"
+APP_VERSION = "1.2.3"
 ITEM_ROWS = 29
 COLUMNS = ("金", "银", "铜", "点数")
 SERVANT_LIST_URL = "https://api.atlasacademy.io/export/CN/nice_servant.json"
 ATLAS_HEADERS = {
-    "User-Agent": "FGO-Activity-Material-Calculation-Tool/1.2.2",
+    "User-Agent": "FGO-Activity-Material-Calculation-Tool/1.2.3",
     "Accept": "application/json",
     "Accept-Encoding": "gzip",
 }
@@ -50,7 +50,13 @@ BOND_SLOT_COUNT = 5
 BOND_CACHE_VERSION = 2
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 BUNDLED_DATA_PATH = BASE_DIR / "FGO从者数据包_CN.json.gz"
-CHANGELOG_TEXT = """v1.2.2 · 2026-12-12
+BUNDLED_DATA_FALLBACK = BASE_DIR / "servant_data_cn.json.gz"
+CHANGELOG_TEXT = """v1.2.3 · 2026-12-13
+· 从者选择窗口的职阶选择加入职阶图标菜单
+· 重新生成从者选择预览图，确保头像完整加载
+· 提供 Windows 单文件 exe，内置数据包与职阶图标
+
+v1.2.2 · 2026-12-12
 · 从者数据源切换为 Atlas Academy CN，缓存中文名、职阶、星级、头像和羁绊数据
 · 内置 CN 数据包，首次启动无需下载；新增「更新数据包」按钮并显示数据包版本
 · 从者选择窗口按职阶筛选、按星级分组，显示头像与中文名
@@ -119,8 +125,8 @@ WEEKDAY_LABELS = {
 I18N = {
     "en": {
         "FGO活动材料计算工具": "FGO Material Calculator",
-        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.2.2":
-            "Remaining AP, shop gaps & completion estimate  ·  v1.2.2",
+        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.2.3":
+            "Remaining AP, shop gaps & completion estimate  ·  v1.2.3",
         "更新日志": "Changelog",
         "当前时间": "Current time",
         "活动结束日期": "Event end date",
@@ -332,8 +338,8 @@ I18N = {
     },
     "ja": {
         "FGO活动材料计算工具": "FGO 素材計算ツール",
-        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.2.2":
-            "残りAP・ショップ素材不足・達成見込み  ·  v1.2.2",
+        "计算活动剩余 AP、商店材料缺口与完成可行性  ·  v1.2.3":
+            "残りAP・ショップ素材不足・達成見込み  ·  v1.2.3",
         "更新日志": "更新履歴",
         "当前时间": "現在時刻",
         "活动结束日期": "イベント終了日",
@@ -547,7 +553,12 @@ I18N = {
 
 CHANGELOG_TEXTS = {
     "zh": CHANGELOG_TEXT,
-    "en": """v1.2.2 · 2026-12-12
+    "en": """v1.2.3 · 2026-12-13
+· Added class icons to the class selector in the servant picker
+· Regenerated the picker preview with fully loaded avatars
+· Added a Windows one-file exe with the data package and class icons bundled
+
+v1.2.2 · 2026-12-12
 · Switched the servant source to Atlas Academy CN, caching Chinese names, classes, rarities, avatars and bond data
 · Bundled the CN data package for first launch; added Update data package and a visible package version
 · Added a servant picker with class filtering, rarity groups, avatars and Chinese names
@@ -599,7 +610,12 @@ v1.0.0 · 2026-10-26
 · Remaining AP, shop requirements, owned amounts, bonuses and completion check
 · Manual refresh, restart memory and a soft-color interface
 """,
-    "ja": """v1.2.2 · 2026-12-12
+    "ja": """v1.2.3 · 2026-12-13
+· サーヴァント選択のクラス選択にクラスアイコンを追加
+· アバターを完全に読み込んだ状態で選択画面のプレビューを再生成
+· データパッケージとクラスアイコンを内蔵したWindows単体exeを追加
+
+v1.2.2 · 2026-12-12
 · サーヴァントデータ源をAtlas Academy CNに変更し、中国語名・クラス・レアリティ・アバター・絆データを一括キャッシュ
 · CNデータパッケージを内蔵し、初回起動時のダウンロードを不要に。更新ボタンとバージョン表示を追加
 · クラス絞り込み、レアリティ別グループ、アバター、中国語名を表示する選択ウィンドウを追加
@@ -1569,6 +1585,7 @@ class FgoCalculatorApp:
         self._avatar_queue: queue.Queue[tuple[Any, ...]] = queue.Queue()
         self._avatar_poll_job: str | None = None
         self._avatar_executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="fgo-avatar")
+        self._class_icon_cache: dict[str, tk.PhotoImage] = {}
         self._servant_picker: tk.Toplevel | None = None
         self._picker_state: dict[str, Any] | None = None
         self._bond_drag_source: int | None = None
@@ -3022,8 +3039,9 @@ class FgoCalculatorApp:
         except Exception:
             pass
         try:
-            if BUNDLED_DATA_PATH.exists():
-                with gzip.open(BUNDLED_DATA_PATH, "rt", encoding="utf-8") as f:
+            bundle_path = BUNDLED_DATA_PATH if BUNDLED_DATA_PATH.exists() else BUNDLED_DATA_FALLBACK
+            if bundle_path.exists():
+                with gzip.open(bundle_path, "rt", encoding="utf-8") as f:
                     payload = json.load(f)
                 self._apply_data_payload(payload, "bundled")
         except Exception:
@@ -3185,6 +3203,21 @@ class FgoCalculatorApp:
             labels.append(label)
             mapping[label] = className
         return labels, mapping
+
+    def _class_icon(self, className: str) -> tk.PhotoImage | None:
+        if className in self._class_icon_cache:
+            return self._class_icon_cache[className]
+        path = BASE_DIR / "class_icons" / f"{className}.png"
+        if not path.exists():
+            path = BASE_DIR / "class_icons" / "unknown.png"
+        if not path.exists():
+            return None
+        try:
+            image = tk.PhotoImage(file=str(path))
+        except tk.TclError:
+            return None
+        self._class_icon_cache[className] = image
+        return image
 
     def _servant_display(self, servant: dict[str, Any]) -> str:
         return str(
@@ -3368,17 +3401,46 @@ class FgoCalculatorApp:
             fg=MUTED,
             font=self._font(9),
         ).pack(side="left", padx=(0, 8))
-        class_var = tk.StringVar(value=initial_label)
-        class_combo = ttk.Combobox(
+        initial_class = current_class if current_class in mapping.values() else mapping[initial_label]
+        class_menu = tk.Menu(
             controls,
-            textvariable=class_var,
-            values=labels,
-            state="readonly",
-            width=22,
+            tearoff=0,
+            bg=CARD,
+            fg=INK,
+            activebackground="#E7E2D7",
+            activeforeground=INK,
             font=self._font(9),
-            style="Bond.TCombobox",
+            bd=1,
+            relief="solid",
         )
-        class_combo.pack(side="left")
+        for label, className in mapping.items():
+            icon = self._class_icon(className)
+            class_menu.add_command(
+                label=label,
+                image=icon,
+                compound="left",
+                command=lambda c=className: self._set_picker_class(c),
+            )
+        class_button = tk.Menubutton(
+            controls,
+            text=initial_label,
+            image=self._class_icon(initial_class),
+            compound="left",
+            menu=class_menu,
+            bg="#F3F0E8",
+            fg=INK,
+            activebackground="#E7E2D7",
+            activeforeground=INK,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            font=self._font(9),
+            cursor="hand2",
+            padx=8,
+            pady=4,
+        )
+        class_button.pack(side="left")
 
         body = tk.Frame(top, bg=BG)
         body.pack(fill="both", expand=True, padx=18, pady=(0, 14))
@@ -3415,14 +3477,15 @@ class FgoCalculatorApp:
         state: dict[str, Any] = {
             "slot_index": index,
             "top": top,
-            "class_var": class_var,
+            "className": initial_class,
+            "class_button": class_button,
+            "class_menu": class_menu,
             "class_map": mapping,
             "canvas": canvas,
             "inner": inner,
             "window_id": window_id,
         }
         self._picker_state = state
-        class_combo.bind("<<ComboboxSelected>>", lambda _e: self._refresh_picker_list())
         top.update_idletasks()
         width = 840
         height = 700
@@ -3451,6 +3514,27 @@ class FgoCalculatorApp:
         self._picker_state = None
         self._servant_picker = None
 
+    def _set_picker_class(self, className: str) -> None:
+        state = getattr(self, "_picker_state", None)
+        if not state:
+            return
+        label = None
+        for candidate, value in state["class_map"].items():
+            if value == className:
+                label = candidate
+                break
+        if label is None:
+            return
+        state["className"] = className
+        try:
+            state["class_button"].configure(
+                text=label,
+                image=self._class_icon(className),
+            )
+        except tk.TclError:
+            pass
+        self._refresh_picker_list()
+
     def _refresh_picker_list(self) -> None:
         state = getattr(self, "_picker_state", None)
         if not state:
@@ -3458,7 +3542,7 @@ class FgoCalculatorApp:
         top = state["top"]
         if not top.winfo_exists():
             return
-        className = state["class_map"].get(state["class_var"].get(), "")
+        className = state.get("className", "")
         servants = [
             item for item in self._playable_servants()
             if item.get("className") == className
@@ -3676,7 +3760,7 @@ class FgoCalculatorApp:
         try:
             request = urllib.request.Request(
                 url,
-                headers={"User-Agent": "FGO-Activity-Material-Calculation-Tool/1.2.2"},
+                headers={"User-Agent": "FGO-Activity-Material-Calculation-Tool/1.2.3"},
             )
             with urllib.request.urlopen(request, timeout=20) as response:
                 data = response.read()
@@ -4659,7 +4743,21 @@ class FgoCalculatorApp:
         self.root.destroy()
 
 
+def _hide_frozen_console() -> None:
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+
+        handle = ctypes.windll.kernel32.GetConsoleWindow()
+        if handle:
+            ctypes.windll.user32.ShowWindow(handle, 0)
+    except Exception:
+        pass
+
+
 def main() -> None:
+    _hide_frozen_console()
     root = tk.Tk()
     FgoCalculatorApp(root)
     root.mainloop()
